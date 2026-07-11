@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="./css/style.css">
+    <title>OmniVital | Secure Login</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+    <div class="auth-container">
+        <div class="brand-header">
+            <h1>OmniVital</h1>
+            <p>Personal Health Tracking</p>
+        </div>
+
+        <div id="authErrorMessage" class="auth-error"></div>
+
+        <!-- LOGIN FORM -->
+        <form id="loginForm">
+            <div class="form-group">
+                <label for="loginEmail">Email Address</label>
+                <input type="email" id="loginEmail" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label for="loginPassword">Password</label>
+                <input type="password" id="loginPassword" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="submit-btn">Sign In</button>
+            <div class="toggle-text">
+                Don't have an account? <span class="toggle-link" id="showSignup">Sign Up</span>
+            </div>
+        </form>
+
+        <!-- SIGN UP FORM (Hidden by default) -->
+        <form id="signupForm" class="hidden">
+            <div class="form-group">
+                <label for="signupFirstName">First Name</label>
+                <input type="text" id="signupFirstName" required placeholder="e.g. Jane">
+            </div>
+            <div class="form-group">
+                <label for="signupLastName">Last Name</label>
+                <input type="text" id="signupLastName" required placeholder="e.g. Doe">
+            </div>
+            <div class="form-group">
+                <label for="signupEmail">Email Address</label>
+                <input type="email" id="signupEmail" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label for="signupPassword">Password</label>
+                <input type="password" id="signupPassword" required placeholder="Create a secure password">
+            </div>
+            <button type="submit" class="submit-btn">Create Account</button>
+            <div class="toggle-text">
+                Already have an account? <span class="toggle-link" id="showLogin">Sign In</span>
+            </div>
+        </form>
+    </div>
+    <script src="./logic/index.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</body>
+</html>
