@@ -1,0 +1,284 @@
+const supabaseUrl = 'https://iqioowswktgwxpgztjai.supabase.co';
+const supabaseKey = 'sb_publishable_CfpYICWdJ7JB0A3lX3jq6g_opAAfATL';
+const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+
+let currentUser = null;
+
+// 2. Utility Functions
+function showToast(message, isError = false) {
+    const toast = document.getElementById('toastBox');
+    const msg = document.getElementById('toastMsg');
+    msg.textContent = message;
+    toast.className = `fixed top-4 left-1/2 transform -translate-x-1/2 transition-all duration-300 z-50 px-6 py-3 rounded-full shadow-lg font-medium text-sm text-white ${isError ? 'bg-red-500' : 'bg-green-500'}`;
+
+    // Slide in
+    toast.style.transform = 'translate(-50%, 0)';
+    toast.style.opacity = '1';
+
+    // Slide out after 3.5s
+    setTimeout(() => {
+        toast.style.transform = 'translate(-50%, -100%)';
+        toast.style.opacity = '0';
+    }, 3500);
+}
+
+const getNum = (id) => {
+    const val = document.getElementById(id).value;
+    return val === '' ? null : parseFloat(val);
+};
+
+function setLocalDatetime() {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById('vitalDatetime').value = now.toISOString().slice(0, 16);
+}
+
+// 3. View Management (The SPA Router)
+function toggleAuth(type) {
+    if (type === 'signup') {
+        document.getElementById('loginSection').classList.add('hidden-view');
+        document.getElementById('signupSection').classList.remove('hidden-view');
+    } else {
+        document.getElementById('signupSection').classList.add('hidden-view');
+        document.getElementById('loginSection').classList.remove('hidden-view');
+    }
+}
+
+function switchView(viewId) {
+    ['authView', 'dashboardView', 'profileView'].forEach(id => {
+        document.getElementById(id).classList.add('hidden-view');
+    });
+    document.getElementById(viewId).classList.remove('hidden-view');
+    document.getElementById('navbar').classList.toggle('hidden-view', viewId === 'authView');
+
+    if (viewId === 'dashboardView') {
+        setLocalDatetime();
+        loadHistory();
+    } else if (viewId === 'profileView') {
+        loadProfile();
+    }
+}
+
+// 4. Authentication Listener (Fires automatically on login/logout)
+supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (session) {
+        currentUser = session.user;
+        switchView('dashboardView');
+    } else {
+        currentUser = null;
+        switchView('authView');
+    }
+});
+
+// 5. Form Handlers: AUTH
+document.getElementById('signupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.textContent = 'Creating...'; btn.disabled = true;
+
+    const fName = document.getElementById('signupFirstName').value;
+    const lName = document.getElementById('signupLastName').value;
+    const gender = document.getElementById('signupGender').value;
+    const dob = document.getElementById('signupDob').value;
+
+    // Step A: Create User
+    const { data, error } = await supabaseClient.auth.signUp({
+        email: document.getElementById('signupEmail').value,
+        password: document.getElementById('signupPassword').value,
+    });
+
+    if (error) {
+        showToast(error.message, true);
+        btn.textContent = 'Create Account'; btn.disabled = false;
+        return;
+    }
+
+    // Step B: Insert into Profile Table strictly matching Schema
+    if (data.user) {
+        const { error: profileError } = await supabaseClient.from('profile').insert([{
+            id: data.user.id,
+            first_name: fName,
+            last_name: lName,
+            gender: gender,
+            birth_date: dob
+        }]);
+
+        if (profileError) {
+            showToast("Account created, but profile data failed to save.", true);
+            console.error(profileError);
+        } else {
+            showToast("Account created successfully!");
+        }
+    }
+    btn.textContent = 'Create Account'; btn.disabled = false;
+});
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.textContent = 'Verifying...'; btn.disabled = true;
+
+    const { error } = await supabaseClient.auth.signInWithPassword({
+        email: document.getElementById('loginEmail').value,
+        password: document.getElementById('loginPassword').value,
+    });
+
+    if (error) showToast('Invalid email or password.', true);
+    btn.textContent = 'Sign In'; btn.disabled = false;
+});
+
+async function handleLogout() {
+    await supabaseClient.auth.signOut();
+}
+
+// 6. Form Handlers: VITALS (Matches public."Vital" Schema exactly)
+document.getElementById('vitalsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const dtVal = document.getElementById('vitalDatetime').value;
+
+    // Check to ensure they entered at least ONE reading value
+    const systolic = getNum('vitalSys');
+    const diastolic = getNum('vitalDia');
+    const pulse = getNum('vitalPulse');
+    const weight = getNum('vitalWeight');
+    const fasting = getNum('vitalFasting');
+    const random = getNum('vitalRandom');
+
+    if (systolic === null && diastolic === null && pulse === null && weight === null && fasting === null && random === null) {
+        showToast("Please enter at least one value to save a reading.", true);
+        return;
+    }
+
+    const payload = {
+        profile_id: currentUser.id,
+        reading_date_time: dtVal ? new Date(dtVal).toISOString() : null,
+        systolic: systolic,
+        diastolic: diastolic,
+        pulse_rate: pulse,
+        weight: weight,
+        fasting_blood_glucose: fasting,
+        random_blood_glucose: random
+    };
+
+    const { error } = await supabaseClient.from('Vital').insert([payload]);
+
+    if (error) {
+        showToast(error.message, true);
+        console.error(error);
+    } else {
+        showToast('Reading saved successfully!');
+        document.getElementById('vitalsForm').reset();
+        setLocalDatetime();
+        loadHistory();
+    }
+});
+
+async function loadHistory() {
+    const tbody = document.getElementById('historyTableBody');
+    tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-gray-500">Loading...</td></tr>';
+
+    const { data, error } = await supabaseClient
+        .from('Vital')
+        .select('*')
+        .eq('profile_id', currentUser.id)
+        .order('created_at', { ascending: false }) // Use created_at for sorting in case reading_date_time is null
+        .limit(20);
+
+    if (error) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-500">Error loading history</td></tr>`;
+        return;
+    }
+
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-gray-500">No readings found.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = '';
+    data.forEach(log => {
+        let dDate = '--', dTime = '';
+        if (log.reading_date_time) {
+            const dateObj = new Date(log.reading_date_time);
+            dDate = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            dTime = `<br><span class="text-xs text-gray-500">${dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>`;
+        }
+
+        const sys = log.systolic || '--';
+        const dia = log.diastolic || '--';
+        const pulse = log.pulse_rate || '--';
+
+        const fasting = log.fasting_blood_glucose ? `${log.fasting_blood_glucose} <span class="text-xs text-gray-400">(F)</span>` : '--';
+        const random = log.random_blood_glucose ? `${log.random_blood_glucose} <span class="text-xs text-gray-400">(R)</span>` : '--';
+        const glucoseDisplay = (log.fasting_blood_glucose && log.random_blood_glucose) ? `${fasting} / ${random}` : (log.fasting_blood_glucose ? fasting : random);
+
+        const row = `
+                    <tr class="hover:bg-gray-50 transition">
+                        <td class="p-3"><strong>${dDate}</strong>${dTime}</td>
+                        <td class="p-3 text-red-600 font-medium">${sys} / ${dia}</td>
+                        <td class="p-3">${pulse}</td>
+                        <td class="p-3 text-blue-600">${glucoseDisplay}</td>
+                        <td class="p-3 text-green-600">${log.weight || '--'}</td>
+                    </tr>
+                `;
+        tbody.insertAdjacentHTML('beforeend', row);
+    });
+}
+
+// 7. Form Handlers: PROFILE
+async function loadProfile() {
+    const { data, error } = await supabaseClient.from('profile').select('*').eq('id', currentUser.id).single();
+
+    if (data) {
+        document.getElementById('profFirstName').value = data.first_name || '';
+        document.getElementById('profLastName').value = data.last_name || '';
+        document.getElementById('profGender').value = data.gender || '';
+        document.getElementById('profBirthDate').value = data.birth_date || '';
+        document.getElementById('profBloodGroup').value = data.blood_group || '';
+        document.getElementById('profHeight').value = data.height || '';
+
+        document.getElementById('profHba1c').value = data["Hba1c"] || '';
+        document.getElementById('profT3').value = data["Thyroid (T3)"] || '';
+        document.getElementById('profT4').value = data["Thyroid (T4)"] || '';
+        document.getElementById('profTSH').value = data["Thyroid (TSH)"] || '';
+
+        document.getElementById('profTargetWeight').value = data.target_weight || '';
+        document.getElementById('profTargetSysMax').value = data.target_systolic_max || '';
+        document.getElementById('profTargetDiaMax').value = data.target_diastolic_max || '';
+        document.getElementById('profTargetTshMin').value = data.target_tsh_min || '';
+        document.getElementById('profTargetTshMax').value = data.target_tsh_max || '';
+    }
+}
+
+document.getElementById('profileForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const updates = {
+        id: currentUser.id,
+        first_name: document.getElementById('profFirstName').value,
+        last_name: document.getElementById('profLastName').value,
+        gender: document.getElementById('profGender').value,
+        birth_date: document.getElementById('profBirthDate').value,
+        blood_group: document.getElementById('profBloodGroup').value || '',
+        height: getNum('profHeight'),
+        "Hba1c": getNum('profHba1c'),
+        "Thyroid (T3)": getNum('profT3'),
+        "Thyroid (T4)": getNum('profT4'),
+        "Thyroid (TSH)": getNum('profTSH'),
+        target_weight: getNum('profTargetWeight'),
+        target_systolic_max: getNum('profTargetSysMax'),
+        target_diastolic_max: getNum('profTargetDiaMax'),
+        target_tsh_min: getNum('profTargetTshMin'),
+        target_tsh_max: getNum('profTargetTshMax'),
+        updated_at: new Date().toISOString()
+    };
+
+    const { error } = await supabaseClient.from('profile').upsert(updates);
+
+    if (error) {
+        showToast("Error updating profile.", true);
+        console.error(error);
+    } else {
+        showToast("Profile updated successfully!");
+    }
+});
