@@ -4,6 +4,7 @@ const supabaseKey = 'sb_publishable_CfpYICWdJ7JB0A3lX3jq6g_opAAfATL';
 const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
 
 let currentUser = null;
+let currentVitalsData = []; // Store history globally so the edit modal can access it
 
 // 2. Utility Functions
 function showToast(message, isError = false) {
@@ -200,49 +201,57 @@ document.getElementById('vitalsForm').addEventListener('submit', async (e) => {
 
 async function loadHistory() {
     const tbody = document.getElementById('historyTableBody');
-    tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-zinc-500">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-400">Loading...</td></tr>';
 
     const { data, error } = await supabaseClient
         .from('Vital')
         .select('*')
         .eq('profile_id', currentUser.id)
-        .order('reading_date_time', { ascending: false }) // Sort logically by reading time
+        .order('created_at', { ascending: false }) // Sort by newest first
         .limit(20);
 
     if (error) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-500">Error loading history</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-red-400">Error loading history</td></tr>`;
         return;
     }
 
     if (data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-zinc-500">No readings found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-400">No readings found.</td></tr>';
         return;
     }
 
+    currentVitalsData = data; // Save the loaded data for the Edit feature
     tbody.innerHTML = '';
+
     data.forEach(log => {
         let dDate = '--', dTime = '';
         if (log.reading_date_time) {
             const dateObj = new Date(log.reading_date_time);
             dDate = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            dTime = `<br><span class="text-xs text-zinc-500">${dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>`;
+            dTime = `<br><span class="text-xs text-gray-400">${dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>`;
         }
 
         const sys = log.systolic || '--';
         const dia = log.diastolic || '--';
         const pulse = log.pulse_rate || '--';
 
-        const fasting = log.fasting_blood_glucose ? `${log.fasting_blood_glucose} <span class="text-xs text-zinc-500">(F)</span>` : '--';
-        const random = log.random_blood_glucose ? `${log.random_blood_glucose} <span class="text-xs text-zinc-500">(R)</span>` : '--';
+        const fasting = log.fasting_blood_glucose ? `${log.fasting_blood_glucose} <span class="text-xs text-gray-500">(F)</span>` : '--';
+        const random = log.random_blood_glucose ? `${log.random_blood_glucose} <span class="text-xs text-gray-500">(R)</span>` : '--';
         const glucoseDisplay = (log.fasting_blood_glucose && log.random_blood_glucose) ? `${fasting} / ${random}` : (log.fasting_blood_glucose ? fasting : random);
 
+        // Updated history table colors to match dark theme with Edit button
         const row = `
-                    <tr class="hover:bg-zinc-800 transition">
-                        <td class="p-3 text-zinc-200"><strong>${dDate}</strong>${dTime}</td>
-                        <td class="p-3 text-red-500 font-medium">${sys} / ${dia}</td>
-                        <td class="p-3 text-zinc-200">${pulse}</td>
-                        <td class="p-3 text-cyan-400">${glucoseDisplay}</td>
+                    <tr class="hover:bg-gray-700 transition">
+                        <td class="p-3 text-gray-200"><strong>${dDate}</strong>${dTime}</td>
+                        <td class="p-3 text-red-400 font-medium">${sys} / ${dia}</td>
+                        <td class="p-3 text-gray-200">${pulse}</td>
+                        <td class="p-3 text-blue-400">${glucoseDisplay}</td>
                         <td class="p-3 text-green-400">${log.weight || '--'}</td>
+                        <td class="p-3 text-center">
+                            <button onclick="openEditModal('${log.id}')" class="text-gray-400 hover:text-blue-400 transition" title="Edit Reading">
+                                <svg class="w-5 h-5 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                            </button>
+                        </td>
                     </tr>
                 `;
         tbody.insertAdjacentHTML('beforeend', row);
@@ -388,4 +397,87 @@ document.getElementById('exportForm').addEventListener('submit', async (e) => {
     toggleExportModal();
 
     btn.textContent = 'Download PDF'; btn.disabled = false;
+});
+
+// 9. Edit Vitals Handler
+function openEditModal(vitalId) {
+    // Find the exact log in our globally saved data array
+    const vital = currentVitalsData.find(v => String(v.id) === String(vitalId));
+    if (!vital) {
+        console.error("Could not find vital reading with ID:", vitalId);
+        return;
+    };
+
+    document.getElementById('editVitalId').value = vital.id;
+
+    // Format datetime for the input box
+    if (vital.reading_date_time) {
+        const d = new Date(vital.reading_date_time);
+        d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+        document.getElementById('editDatetime').value = d.toISOString().slice(0, 16);
+    } else {
+        document.getElementById('editDatetime').value = '';
+    }
+
+    // Populate other fields
+    document.getElementById('editSys').value = vital.systolic || '';
+    document.getElementById('editDia').value = vital.diastolic || '';
+    document.getElementById('editPulse').value = vital.pulse_rate || '';
+    document.getElementById('editWeight').value = vital.weight || '';
+    document.getElementById('editFasting').value = vital.fasting_blood_glucose || '';
+    document.getElementById('editRandom').value = vital.random_blood_glucose || '';
+
+    // Show the modal
+    document.getElementById('editModal').classList.remove('hidden-view');
+}
+
+function closeEditModal() {
+    document.getElementById('editModal').classList.add('hidden-view');
+    document.getElementById('editForm').reset();
+}
+
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('editBtn');
+    btn.textContent = 'Updating...'; btn.disabled = true;
+
+    const vitalId = document.getElementById('editVitalId').value;
+    const dtVal = document.getElementById('editDatetime').value;
+
+    const systolic = getNum('editSys');
+    const diastolic = getNum('editDia');
+    const pulse = getNum('editPulse');
+    const weight = getNum('editWeight');
+    const fasting = getNum('editFasting');
+    const random = getNum('editRandom');
+
+    if (systolic === null && diastolic === null && pulse === null && weight === null && fasting === null && random === null) {
+        showToast("Please enter at least one value.", true);
+        btn.textContent = 'Update Reading'; btn.disabled = false;
+        return;
+    }
+
+    const payload = {
+        reading_date_time: dtVal ? new Date(dtVal).toISOString() : null,
+        systolic: systolic,
+        diastolic: diastolic,
+        pulse_rate: pulse,
+        weight: weight,
+        fasting_blood_glucose: fasting,
+        random_blood_glucose: random
+    };
+
+    // Update database where id matches the hidden ID field
+    const { error } = await supabaseClient.from('Vital').update(payload).eq('id', vitalId);
+
+    if (error) {
+        showToast(error.message, true);
+        console.error(error);
+    } else {
+        showToast('Reading updated successfully!');
+        closeEditModal();
+        loadHistory(); // Instantly refresh the table
+    }
+
+    btn.textContent = 'Update Reading'; btn.disabled = false;
 });
